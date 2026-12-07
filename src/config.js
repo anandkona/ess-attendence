@@ -5,17 +5,20 @@ require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const isVercel = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 const writableRoot = isVercel ? os.tmpdir() : path.join(__dirname, '..');
 
+const cleanSelector = (val, fallback) =>
+  (val || fallback).replace(/,\s*$/, '').trim();
+
 module.exports = {
   isVercel,
   essUrl: process.env.ESS_ATTENDANCE_URL || 'https://ess.agnesitsolutions.com/modules/attendance/index.php',
   username: process.env.ESS_USERNAME || '',
   password: process.env.ESS_PASSWORD || '',
   selectors: {
-    username: process.env.ESS_USERNAME_SELECTOR || 'input[name="username"], input[name="email"], input[type="email"], #username, #email',
-    password: process.env.ESS_PASSWORD_SELECTOR || 'input[name="password"], input[type="password"], #password',
-    loginButton: process.env.ESS_LOGIN_BUTTON_SELECTOR || 'button[type="submit"], input[type="submit"]',
-    checkinButton: process.env.ESS_CHECKIN_BUTTON_SELECTOR || '#checkinBtn, button:has-text("Check In"), button:has-text("Clock In")',
-    checkoutButton: process.env.ESS_CHECKOUT_BUTTON_SELECTOR || '#checkoutBtn, button:has-text("Check Out"), button:has-text("Clock Out")',
+    username: cleanSelector(process.env.ESS_USERNAME_SELECTOR, 'input[name="username"], input[name="email"], input[type="email"], #username, #email'),
+    password: cleanSelector(process.env.ESS_PASSWORD_SELECTOR, 'input[name="password"], input[type="password"], #password'),
+    loginButton: cleanSelector(process.env.ESS_LOGIN_BUTTON_SELECTOR, 'button[type="submit"], input[type="submit"]'),
+    checkinButton: cleanSelector(process.env.ESS_CHECKIN_BUTTON_SELECTOR, '#checkinBtn, button:has-text("Check In"), button:has-text("Clock In")'),
+    checkoutButton: cleanSelector(process.env.ESS_CHECKOUT_BUTTON_SELECTOR, '#checkoutBtn, button:has-text("Check Out"), button:has-text("Clock Out")'),
   },
   schedule: {
     checkinCron: process.env.CHECKIN_CRON || '0 9 * * 1-5',

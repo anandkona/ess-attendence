@@ -6,6 +6,8 @@
   "type": "commonjs",
   "scripts": {
     "start": "node src/index.js",
+    "dev": "node src/index.js",
+    "build": "node -c src/index.js && node -c src/config.js && node -c src/telegramNotifier.js",
     "inspect": "node src/inspect.js",
     "test-checkin": "node src/index.js --trigger checkin",
     "test-checkout": "node src/index.js --trigger checkout"

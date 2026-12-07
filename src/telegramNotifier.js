@@ -11,6 +11,44 @@ async function tgApi(method, body) {
   return res.json().catch(() => null);
 }
 
+async function registerBotCommands() {
+  return tgApi('setMyCommands', {
+    commands: [
+      { command: 'start', description: 'Show Login & Logout buttons' },
+      { command: 'menu', description: 'Show Login & Logout buttons' },
+      { command: 'login', description: 'Request Check-In (Login)' },
+      { command: 'logout', description: 'Request Check-Out (Logout)' },
+      { command: 'checkin', description: 'Request Check-In' },
+      { command: 'checkout', description: 'Request Check-Out' },
+      { command: 'status', description: 'Show bot status' },
+    ],
+  });
+}
+
+async function sendTelegramMenu(chatId = config.telegram.chatId) {
+  if (!config.telegram.botToken || !chatId) return { ok: false, reason: 'Telegram not configured' };
+  return tgApi('sendMessage', {
+    chat_id: chatId,
+    parse_mode: 'HTML',
+    text:
+      `🤖 <b>ESS Attendance Bot</b>\n` +
+      `<b>Portal:</b> ${config.essUrl}\n` +
+      `<b>Mode:</b> ${config.dryRun ? 'DRY RUN (Safe Test)' : 'LIVE'}\n\n` +
+      `Tap a button below to Login (Check-In) or Logout (Check-Out):`,
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: '🟢 Login (Check-In)', callback_data: 'trigger:checkin' },
+          { text: '🔴 Logout (Check-Out)', callback_data: 'trigger:checkout' },
+        ],
+        [
+          { text: '📊 Status', callback_data: 'trigger:status' },
+        ],
+      ],
+    },
+  });
+}
+
 async function sendTelegramApprovalPrompt(req) {
   if (!config.telegram.botToken || !config.telegram.chatId) return { ok: false, reason: 'Telegram not configured' };
 
@@ -77,6 +115,32 @@ async function handleTelegramUpdate(update, approvalManager) {
     const decision = idx !== -1 ? query.data.slice(0, idx) : '';
     const token = idx !== -1 ? query.data.slice(idx + 1) : '';
 
+    if (decision === 'trigger') {
+      if (token === 'checkin' || token === 'checkout') {
+        await tgApi('answerCallbackQuery', {
+          callback_query_id: query.id,
+          text: token === 'checkin' ? 'Preparing Login (Check-In)...' : 'Preparing Logout (Check-Out)...',
+        });
+        const req = approvalManager.requestApproval(token, 'telegram-button');
+        await sendTelegramApprovalPrompt(req);
+        return { ok: true, request: req };
+      }
+      if (token === 'status') {
+        await tgApi('answerCallbackQuery', { callback_query_id: query.id, text: 'Fetching status...' });
+        const state = approvalManager.getState();
+        await tgApi('sendMessage', {
+          chat_id: authorizedChatId,
+          parse_mode: 'HTML',
+          text:
+            `🤖 <b>ESS Attendance Bot Status</b>\n` +
+            `<b>Environment:</b> ${state.isVercel ? 'Vercel Serverless' : 'Local'}\n` +
+            `<b>Dry Run:</b> ${state.dryRun}\n` +
+            `<b>Dashboard:</b> ${config.publicUrl}`,
+        });
+        return { ok: true };
+      }
+    }
+
     await tgApi('editMessageReplyMarkup', {
       chat_id: query.message.chat.id,
       message_id: query.message.message_id,
@@ -104,8 +168,10 @@ async function handleTelegramUpdate(update, approvalManager) {
 
   const msg = update.message;
   if (msg && String(msg.chat?.id) === authorizedChatId && typeof msg.text === 'string') {
-    const cmd = msg.text.trim().split(/\s+/)[0];
-    if (cmd === '/status') {
+    const cmd = msg.text.trim().split(/\s+/)[0].toLowerCase();
+    if (cmd === '/start' || cmd === '/menu') {
+      await sendTelegramMenu(authorizedChatId);
+    } else if (cmd === '/status') {
       const state = approvalManager.getState();
       await tgApi('sendMessage', {
         chat_id: authorizedChatId,
@@ -116,10 +182,10 @@ async function handleTelegramUpdate(update, approvalManager) {
           `<b>Dry Run:</b> ${state.dryRun}\n` +
           `<b>Dashboard:</b> ${config.publicUrl}`,
       });
-    } else if (cmd === '/checkin') {
+    } else if (cmd === '/checkin' || cmd === '/login') {
       const req = approvalManager.requestApproval('checkin', 'telegram-command');
       await sendTelegramApprovalPrompt(req);
-    } else if (cmd === '/checkout') {
+    } else if (cmd === '/checkout' || cmd === '/logout') {
       const req = approvalManager.requestApproval('checkout', 'telegram-command');
       await sendTelegramApprovalPrompt(req);
     }
@@ -153,14 +219,17 @@ function initTelegramNotifier(approvalManager) {
   bot.on('callback_query', (query) => handleTelegramUpdate({ callback_query: query }, approvalManager));
   bot.on('message', (msg) => handleTelegramUpdate({ message: msg }, approvalManager));
 
+  registerBotCommands().catch(() => {});
   console.log('[Telegram] Local polling started.');
   return bot;
 }
 
 module.exports = {
   initTelegramNotifier,
+  sendTelegramMenu,
   sendTelegramApprovalPrompt,
   sendTelegramResult,
   handleTelegramUpdate,
+  registerBotCommands,
   tgApi,
 };
